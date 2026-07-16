@@ -6386,45 +6386,52 @@ function carregarVisaoSetor() {
     const ano = new Date().getFullYear();
     const metaSetor = getMetaSetor();
     
+    // 🔥 CORREÇÃO: Calcular total do setor de forma única e correta
     let totalRecebidoSetor = 0;
     let dadosEquipes = [];
     
+    // Primeiro, somar todos os recebimentos de TODOS os usuários ativos
+    const usuariosAtivos = usuarios.filter(u => u.status === 'ativo');
+    
+    // Criar um mapa para armazenar o total por equipe
+    const totaisPorEquipe = {};
+    
+    for (const usuario of usuariosAtivos) {
+        const metaUsuario = metas.find(m => m?.usuario_id === usuario.id && m?.mes === mes && m?.ano === ano);
+        const recebido = metaUsuario?.recebido || 0;
+        
+        // Somar ao total do setor
+        totalRecebidoSetor += recebido;
+        
+        // Acumular por equipe
+        const equipeId = usuario.equipe_id;
+        if (equipeId) {
+            if (!totaisPorEquipe[equipeId]) {
+                totaisPorEquipe[equipeId] = 0;
+            }
+            totaisPorEquipe[equipeId] += recebido;
+        }
+    }
+    
+    // Agora, construir os dados das equipes
     for (let eq of equipes) {
-        let totalEquipe = 0;
-        let membrosCount = 0;
-        
-        const membros = usuarios.filter(u => u.equipe_id === eq.id && isCargoNoSetor(u.cargo) && u.status === 'ativo');
-        
-        for (let m of membros) {
-            const metaUsuario = metas.find(meta => meta?.usuario_id === m.id && meta?.mes === mes && meta?.ano === ano);
-            if (metaUsuario && metaUsuario.recebido) {
-                totalEquipe += metaUsuario.recebido;
-                totalRecebidoSetor += metaUsuario.recebido;
-                membrosCount++;
-            }
-        }
-        
-        const supervisorEquipe = usuarios.find(u => u.equipe_id === eq.id && u.cargo === 'supervisor' && u.status === 'ativo');
-        if (supervisorEquipe) {
-            const metaSup = metas.find(meta => meta?.usuario_id === supervisorEquipe.id && meta?.mes === mes && meta?.ano === ano);
-            if (metaSup && metaSup.recebido) {
-                totalEquipe += metaSup.recebido;
-                totalRecebidoSetor += metaSup.recebido;
-                membrosCount++;
-            }
-        }
-        
-        const responsavelEquipe = usuarios.find(u => u.equipe_id === eq.id && isCargoResponsavelEquipe(u.cargo) && u.status === 'ativo');
+        const totalEquipe = totaisPorEquipe[eq.id] || 0;
+        const membros = usuarios.filter(u => u.equipe_id === eq.id && (u.cargo === 'operador' || u.cargo === 'elite') && u.status === 'ativo');
+        const supervisorEquipe = usuarios.find(u => u.equipe_id === eq.id && (u.cargo === 'supervisor' || u.cargo === 'gestor') && u.status === 'ativo');
         
         dadosEquipes.push({
             nome: eq.nome,
             total: totalEquipe,
-            membros: membrosCount,
+            membros: membros.length,
             id: eq.id,
-            responsavel: responsavelEquipe
+            responsavel: supervisorEquipe
         });
     }
     
+    // Ordenar equipes por total recebido (maior para menor)
+    dadosEquipes.sort((a, b) => b.total - a.total);
+    
+    // 🔥 CORREÇÃO: Se não houver dados, mostrar mensagem apropriada
     if (dadosEquipes.length === 0 || totalRecebidoSetor === 0) {
         document.getElementById('visaoSetorContent').innerHTML = `
             <div class="no-data-message" style="text-align: center; padding: 40px;">
@@ -6435,8 +6442,6 @@ function carregarVisaoSetor() {
         `;
         return;
     }
-    
-    dadosEquipes.sort((a, b) => b.total - a.total);
     
     const faltaParaMetaSetor = Math.max(0, metaSetor - totalRecebidoSetor);
     const projecaoSetor = metaSetor > 0 ? (totalRecebidoSetor / (metaSetor / getDiasUteis() * getDiasPassados())) * 100 : 0;
